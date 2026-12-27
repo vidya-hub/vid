@@ -1,0 +1,7 @@
+#!/bin/sh
+# cargo from the compiler pinned in rust-toolchain.toml, even when another Rust
+# (such as Homebrew's) comes first on PATH.
+here=$(cd "$(dirname "$0")/.." && pwd)
+version=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$here/rust-toolchain.toml")
+bin=$(dirname "$(rustup which --toolchain "$version" rustc)") || exit 1
+PATH="$bin:$HOME/.cargo/bin:$PATH" exec "$bin/cargo" "$@"

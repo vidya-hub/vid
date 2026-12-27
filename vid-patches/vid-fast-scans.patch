@@ -1,0 +1,158 @@
+--- a/source/fitz/image-imp.h
++++ b/source/fitz/image-imp.h
+@@ -55,4 +55,8 @@
+  */
+ void fz_load_jpx_info(fz_context *ctx, const unsigned char *data, size_t size, int *wp, int *hp, int *xresp, int *yresp, fz_colorspace **cspacep, fz_colorspace *defcs);
+ 
++/* vid: decode at 1/2^reduce of full size, and as grey if asked. On return,
++ * reduce holds the reduction that was possible, which may be less. */
++fz_pixmap *fz_load_jpx_small(fz_context *ctx, const unsigned char *data, size_t size, fz_colorspace *defcs, int grey, int *reduce);
++
+ #endif
+--- a/source/fitz/image.c
++++ b/source/fitz/image.c
+@@ -840,7 +840,14 @@
+ 		tile = fz_load_jxr(ctx, image->buffer->buffer->data, image->buffer->buffer->len);
+ 		break;
+ 	case FZ_IMAGE_JPX:
+-		tile = fz_load_jpx(ctx, image->buffer->buffer->data, image->buffer->buffer->len, image->super.colorspace);
++		{
++			/* vid: the screen is grey, and often smaller than the picture. */
++			int grey = !image->super.use_colorkey && !image->super.use_decode && fz_colorspace_is_rgb(ctx, image->super.colorspace);
++			int reduce = l2factor ? *l2factor : 0;
++			tile = fz_load_jpx_small(ctx, image->buffer->buffer->data, image->buffer->buffer->len, image->super.colorspace, grey, &reduce);
++			if (l2factor)
++				*l2factor -= reduce;
++		}
+ 		if (image->super.use_colorkey)
+ 		{
+ 			size_t len;
+@@ -1079,6 +1086,11 @@
+ 	if (ctx->tuning->image_rendering != FZ_IMAGE_RENDERING_QUALITY && w > 0 && h > 0)
+ 	{
+ 		while (image->w>>(l2factor+1) >= w+2 && image->h>>(l2factor+1) >= h+2 && l2factor < 6)
++			l2factor++;
++		/* vid: these are slow to decode, so accept up to a fifth less detail. */
++		if (image->get_pixmap == compressed_image_get_pixmap &&
++			((fz_compressed_image *)image)->buffer->params.type == FZ_IMAGE_JPX && l2factor < 6 &&
++			(image->w>>(l2factor+1)) * 5 >= w * 4 && (image->h>>(l2factor+1)) * 5 >= h * 4)
+ 			l2factor++;
+ 	}
+ 
+--- a/source/fitz/load-jpx.c
++++ b/source/fitz/load-jpx.c
+@@ -69,6 +69,8 @@
+ 	fz_colorspace *cs;
+ 	int xres;
+ 	int yres;
++	int grey; /* vid: only brightness is wanted */
++	int reduce; /* vid: halve the size this many times */
+ } fz_jpxd;
+ 
+ typedef struct
+@@ -465,6 +467,40 @@
+ 		opj_stream_destroy(stream);
+ 		opj_destroy_codec(codec);
+ 		fz_throw(ctx, FZ_ERROR_LIBRARY, "Failed to read JPX header");
++	}
++
++	/* vid: skip detail and colour that will not be shown. */
++	if (!onlymeta && (state->grey || state->reduce))
++	{
++		opj_codestream_info_v2_t *info = opj_get_cstr_info(codec);
++		opj_tccp_info_t *parts = info ? info->m_default_tile_info.tccp_info : NULL;
++		int mixed = info ? (int)info->m_default_tile_info.mct : 0;
++		int most = 0;
++
++		if (parts && jpx->numcomps > 0 && jpx->x0 == 0 && jpx->y0 == 0 && !fz_colorspace_is_indexed(ctx, defcs))
++		{
++			most = (int)parts[0].numresolutions - 1;
++			for (k = 0; k < (int)jpx->numcomps; k++)
++			{
++				if (jpx->comps[k].dx != 1 || jpx->comps[k].dy != 1)
++					most = 0;
++				most = fz_mini(most, (int)parts[k].numresolutions - 1);
++			}
++		}
++		opj_destroy_cstr_info(&info);
++
++		state->reduce = fz_clampi(state->reduce, 0, fz_maxi(most, 0));
++		if (state->reduce && !opj_set_decoded_resolution_factor(codec, state->reduce))
++			state->reduce = 0;
++
++		/* With the usual colour mixing, the first part is the brightness. */
++		if (state->grey)
++		{
++			OPJ_UINT32 first = 0;
++			state->grey = mixed == 1 && jpx->numcomps == 3 && opj_set_decoded_components(codec, 1, &first, OPJ_FALSE);
++		}
++		if (state->grey)
++			defcs = fz_device_gray(ctx);
+ 	}
+ 
+ 	if (!onlymeta)
+@@ -525,6 +561,9 @@
+ 
+ 	}
+ 
++	if (state->grey)
++		n = 1;
++
+ 	if (n > numcomps)
+ 	{
+ 		fz_warn(ctx, "JPX numcomps (%d) doesn't match color_space (%d)", numcomps, n);
+@@ -546,6 +585,11 @@
+ 
+ 	w = state->width = jpx->x1 - jpx->x0;
+ 	h = state->height = jpx->y1 - jpx->y0;
++	if (!onlymeta && state->reduce)
++	{
++		w = jpx->comps[0].w;
++		h = jpx->comps[0].h;
++	}
+ 	state->xres = 72; /* openjpeg does not read the JPEG 2000 resc box */
+ 	state->yres = 72; /* openjpeg does not read the JPEG 2000 resc box */
+ 
+@@ -660,6 +704,29 @@
+ 	return pix;
+ }
+ 
++fz_pixmap *
++fz_load_jpx_small(fz_context *ctx, const unsigned char *data, size_t size, fz_colorspace *defcs, int grey, int *reduce)
++{
++	fz_jpxd state = { 0 };
++	fz_pixmap *pix = NULL;
++
++	state.grey = grey;
++	state.reduce = *reduce;
++
++	fz_try(ctx)
++	{
++		fz_opj_lock(ctx);
++		pix = jpx_read_image(ctx, &state, data, size, defcs, 0);
++	}
++	fz_always(ctx)
++		fz_opj_unlock(ctx);
++	fz_catch(ctx)
++		fz_rethrow(ctx);
++
++	*reduce = state.reduce;
++	return pix;
++}
++
+ void
+ fz_load_jpx_info(fz_context *ctx, const unsigned char *data, size_t size, int *wp, int *hp, int *xresp, int *yresp, fz_colorspace **cspacep, fz_colorspace *defcs)
+ {
+@@ -690,6 +757,12 @@
+ 	fz_throw(ctx, FZ_ERROR_UNSUPPORTED, "JPX support disabled");
+ }
+ 
++fz_pixmap *
++fz_load_jpx_small(fz_context *ctx, const unsigned char *data, size_t size, fz_colorspace *defcs, int grey, int *reduce)
++{
++	fz_throw(ctx, FZ_ERROR_UNSUPPORTED, "JPX support disabled");
++}
++
+ void
+ fz_load_jpx_info(fz_context *ctx, const unsigned char *data, size_t size, int *wp, int *hp, int *xresp, int *yresp, fz_colorspace **cspacep)
+ {

@@ -1,0 +1,11 @@
+# Only on this Mac: the Kindle's own files, downloads and builds.
+vid-backup/
+vid-downloads/
+vid-out/
+vid-target/
+vid-testbooks/
+.DS_Store
+# Keys never belong here.
+*vid-tailscale-key*
+*.key
+*.pem

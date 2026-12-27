@@ -1,0 +1,11 @@
+[package]
+name = "vid-store"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+vidpdf = { path = "../vidpdf" }

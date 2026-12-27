@@ -1,0 +1,22 @@
+# Tests vid and builds it for the Kindle on the server, see vid-docs/vid-updates.md.
+# It runs as a user that owns nothing else, and makes way for everything else there.
+[Unit]
+Description=vid, every test and the program for the Kindle
+OnSuccess=vid-pipeline-rollout.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/vid-pipeline/vid-pipeline-build.sh
+TimeoutStartSec=90min
+SyslogIdentifier=vid-build
+DynamicUser=yes
+StateDirectory=vid-pipeline
+StateDirectoryMode=0700
+UMask=0022
+BindReadOnlyPaths=/srv/vid-pipeline/vid.git:/run/vid-source
+ProtectHome=yes
+PrivateDevices=yes
+Nice=10
+CPUWeight=20
+CPUQuota=350%
+MemoryMax=8G

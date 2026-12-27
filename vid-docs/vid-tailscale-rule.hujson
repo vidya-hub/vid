@@ -1,0 +1,26 @@
+{
+  // An example. 100.64.0.7 stands for the machine that runs vid-hub.
+
+  // Only admins may give this tag to a machine.
+  "tagOwners": {
+    "tag:vid-kindle": ["autogroup:admin"],
+  },
+
+  "grants": [
+    // Your own devices reach everything.
+    {"src": ["autogroup:member"], "dst": ["*"], "ip": ["*"]},
+
+    // The Kindle reaches vid-hub, and nothing else there.
+    {"src": ["tag:vid-kindle"], "dst": ["100.64.0.7"], "ip": ["tcp:4780"]},
+  ],
+
+  // Tailscale refuses to save the rules if one of these is not true.
+  "tests": [
+    {
+      "src": "tag:vid-kindle",
+      "proto": "tcp",
+      "accept": ["100.64.0.7:4780"],
+      "deny": ["100.64.0.7:22", "100.64.0.7:443"],
+    },
+  ],
+}

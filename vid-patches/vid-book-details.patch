@@ -1,0 +1,48 @@
+--- a/source/html/epub-doc.c
++++ b/source/html/epub-doc.c
+@@ -57,6 +57,7 @@
+ 	epub_chapter **spine;
+ 	fz_outline *outline;
+ 	char *dc_title, *dc_creator;
++	char *dc_language; /* vid */
+ 	epub_accelerator *accel;
+ 	uint32_t user_css_sum; /* cached checksum of current user_css */
+ 
+@@ -645,6 +646,7 @@
+ 	fz_drop_outline(ctx, doc->outline);
+ 	fz_free(ctx, doc->dc_title);
+ 	fz_free(ctx, doc->dc_creator);
++	fz_free(ctx, doc->dc_language);
+ 	fz_drop_html(ctx, doc->most_recent_html);
+ 	fz_purge_stored_html(ctx, doc);
+ }
+@@ -892,9 +894,9 @@
+ 
+ static int my_isspace(char c)
+ {
+-	if (c <= 32 || c == 127 || (unsigned char)c == 160)
+-		return 1;
+-	return 0;
++	/* vid: bytes above 127 belong to letters in other scripts, such as Telugu. */
++	unsigned char u = (unsigned char)c;
++	return u > 0 && u <= 32;
+ }
+ 
+ static size_t
+@@ -1146,6 +1148,7 @@
+ 		{
+ 			doc->dc_title = Memento_label(find_metadata(ctx, metadata, "title"), "epub_title");
+ 			doc->dc_creator = Memento_label(find_metadata(ctx, metadata, "creator"), "epub_creator");
++			doc->dc_language = Memento_label(find_metadata(ctx, metadata, "language"), "epub_language");
+ 		}
+ 
+ 		manifest = fz_xml_find_down(package, "manifest");
+@@ -1225,6 +1228,8 @@
+ 		return 1 + (int)fz_strlcpy(buf, doc->dc_title, size);
+ 	if (!strcmp(key, FZ_META_INFO_AUTHOR) && doc->dc_creator)
+ 		return 1 + (int)fz_strlcpy(buf, doc->dc_creator, size);
++	if (!strcmp(key, "info:Language") && doc->dc_language)
++		return 1 + (int)fz_strlcpy(buf, doc->dc_language, size);
+ 	return -1;
+ }
+ 

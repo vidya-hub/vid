@@ -1,0 +1,27 @@
+# vid-hub on a server. Put the server's own Tailscale address in ExecStart:
+# 100.64.0.7 is only an example. It answers only at that address and runs as a user that owns nothing. It can read what everyone on the machine can read, but change nothing.
+[Unit]
+Description=vid-hub, articles for the Kindle
+After=network-online.target tailscaled.service
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/opt/vid/vid-hub /srv/vid-articles 100.64.0.7:4780
+# Tailscale may not have its address yet when the machine starts.
+Restart=always
+RestartSec=5
+DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectControlGroups=yes
+ProtectKernelTunables=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+TasksMax=100
+MemoryMax=200M
+
+[Install]
+WantedBy=multi-user.target

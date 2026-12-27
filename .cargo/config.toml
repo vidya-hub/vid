@@ -1,0 +1,5 @@
+[build]
+target-dir = "vid-target"
+
+[target.armv7-unknown-linux-musleabihf]
+rustflags = ["-C", "target-feature=+crt-static", "-C", "target-cpu=cortex-a9"]

@@ -1,0 +1,18 @@
+# Signs and gives out what vid-pipeline-build.service has made. The only place with the
+# key, so nothing is built or tested here. It gets the two secrets from systemd: no file
+# that this or any other user could read has them.
+[Unit]
+Description=vid, a new version for every Kindle
+
+[Service]
+Type=oneshot
+ExecStart=/opt/vid-pipeline/vid-pipeline-rollout.sh
+TimeoutStartSec=15min
+SyslogIdentifier=vid-rollout
+LoadCredential=vid:/etc/vid-pipeline
+DynamicUser=yes
+BindReadOnlyPaths=/srv/vid-pipeline/vid.git:/run/vid-source
+BindReadOnlyPaths=/var/lib/private/vid-pipeline/out:/run/vid-built
+ProtectHome=yes
+PrivateDevices=yes
+MemoryMax=1G

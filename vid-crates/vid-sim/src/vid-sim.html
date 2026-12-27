@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>vid</title>
+<style>
+  body { margin: 0; min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center;
+         gap: 14px; background: #d9d8d4; font: 14px system-ui, sans-serif; color: #333; }
+  #kindle { background: #1c1c1c; border-radius: 22px; padding: 22px 22px 56px; }
+  canvas { display: block; height: min(100vh - 150px, (100vw - 60px) * 1448 / 1072); aspect-ratio: 1072 / 1448; background: #f4f3ef;
+           touch-action: none; cursor: pointer; user-select: none; }
+  label { cursor: pointer; }
+</style>
+<div id="kindle"><canvas id="screen" width="1072" height="1448"></canvas></div>
+<label><input type="checkbox" id="pace" checked> Refresh as slowly as the Kindle does</label>
+<span>Pinch on the trackpad to pinch the page</span>
+<script>
+const canvas = document.getElementById('screen'), pen = canvas.getContext('2d'), pace = document.getElementById('pace');
+const pause = ms => new Promise(done => setTimeout(done, ms));
+let latest = null, seen = 0;
+
+// Times measured on the Kindle: quick black and white, then a pause, then greys.
+function show(grey, rough) {
+  const image = pen.createImageData(1072, 1448), out = new Uint32Array(image.data.buffer);
+  for (let i = 0; i < out.length; i++) {
+    const g = rough ? (grey[i] < 160 ? 0 : 255) : grey[i];
+    // Paper is not pure white and ink is not pure black.
+    const v = 34 + g * 0.82 | 0;
+    out[i] = 0xff000000 | (v - 4) << 16 | v << 8 | v;
+  }
+  pen.putImageData(image, 0, 0);
+}
+async function paint() {
+  let shown = null;
+  for (;;) {
+    if (latest === shown) { await pause(10); continue; }
+    shown = latest;
+    if (pace.checked) {
+      await pause(383);
+      show(shown, true);
+      const until = performance.now() + 400;
+      while (latest === shown && performance.now() < until) await pause(10);
+      if (latest !== shown) continue;
+      await pause(666);
+    }
+    show(shown, false);
+  }
+}
+async function listen() {
+  for (;;) {
+    try {
+      const reply = await fetch('/' + seen);
+      const number = +reply.headers.get('X-Picture');
+      const bytes = new Uint8Array(await reply.arrayBuffer());
+      if (number !== seen) { seen = number; latest = bytes; }
+    } catch { await pause(500); }
+  }
+}
+let queue = Promise.resolve(), down = false;
+function send(kind, event, more) {
+  const box = canvas.getBoundingClientRect();
+  const at = (value, start, size, most) => Math.max(0, Math.min(most - 1, Math.round((value - start) / size * most)));
+  const x = at(event.clientX, box.left, box.width, 1072), y = at(event.clientY, box.top, box.height, 1448);
+  // One at a time, so that touches arrive in order.
+  queue = queue.then(() => fetch(`/${kind}/${x}/${y}${more ? '/' + more : ''}`, { method: 'POST' })).catch(() => {});
+}
+canvas.onpointerdown = event => { down = true; canvas.setPointerCapture(event.pointerId); send('down', event); };
+canvas.onpointermove = event => { if (down) send('move', event); };
+canvas.onpointerup = canvas.onpointercancel = event => { if (down) send('up', event); down = false; };
+// Two fingers on a trackpad arrive as a wheel with the control key held.
+let apart = 0, rest = 0;
+canvas.addEventListener('wheel', event => {
+  if (!event.ctrlKey) return;
+  event.preventDefault();
+  if (!apart) apart = 400;
+  apart = Math.max(60, Math.min(2000, apart * Math.exp(-event.deltaY / 100)));
+  send('pinch', event, Math.round(apart));
+  clearTimeout(rest);
+  rest = setTimeout(() => { send('pinched', event); apart = 0; }, 250);
+}, { passive: false });
+listen();
+paint();
+</script>
+</html>

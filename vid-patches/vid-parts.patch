@@ -1,0 +1,38 @@
+--- a/source/html/epub-doc.c
++++ b/source/html/epub-doc.c
+@@ -461,6 +461,9 @@
+ 	fz_buffer *buf;
+ 	char base_uri[2048];
+ 	fz_html *html;
++	/* vid: a part of a large HTML or Markdown file is read the way the whole file is. */
++	int part = !strncmp(ch->path, "vid-part-", 9);
++	int marked = part && strstr(ch->path, ".md") != NULL;
+ 
+ 	/* Look for one we made earlier */
+ 	html = fz_find_html(ctx, doc, ch->number);
+@@ -473,7 +476,7 @@
+ 	if (!buf)
+ 		buf = fz_new_buffer_from_printf(ctx, "<html><body><p><i>ERROR: cannot find chapter %<</i></p></body></html>", ch->path);
+ 	fz_try(ctx)
+-		html = fz_parse_html(ctx, doc->set, zip, base_uri, buf, doc->super.user_css, 1, 1, FZ_HTML_FLAVOR_DEFAULT, doc->super.publisher_css);
++		html = fz_parse_html(ctx, doc->set, zip, base_uri, buf, doc->super.user_css, !part, 1, marked ? FZ_HTML_FLAVOR_MARKDOWN : FZ_HTML_FLAVOR_DEFAULT, doc->super.publisher_css);
+ 	fz_always(ctx)
+ 		fz_drop_buffer(ctx, buf);
+ 	fz_catch(ctx)
+--- a/source/html/html-doc.c
++++ b/source/html/html-doc.c
+@@ -46,6 +46,14 @@
+ 	html_document *doc;
+ 	int number;
+ } html_page;
++
++/* vid: the HTML that an HTML, Markdown or text file has become, to look at, or NULL. */
++static fz_page *htdoc_load_page(fz_context *ctx, fz_document *doc_, int chapter, int number);
++fz_buffer *
++vid_html_source(fz_context *ctx, fz_document *doc)
++{
++	return doc->load_page == htdoc_load_page ? ((html_document*)doc)->buf : NULL;
++}
+ 
+ static void
+ htdoc_drop_document(fz_context *ctx, fz_document *doc_)

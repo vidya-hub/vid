@@ -1,0 +1,14 @@
+[package]
+name = "vid-read"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vid-reader = { path = "../vid-reader" }
+vidpdf = { path = "../vidpdf" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vid-hal = { path = "../vid-hal" }

@@ -1,0 +1,10 @@
+[package]
+name = "vid-hub"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vid-sync = { path = "../vid-sync" }

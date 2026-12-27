@@ -1,0 +1,117 @@
+--- a/source/fitz/load-jpx.c
++++ b/source/fitz/load-jpx.c
+@@ -404,7 +404,16 @@
+ 		(void)safe_mla32(ctx, ch, cdy, oy);
+ 		(void)safe_mla32(ctx, cw, cdx, ox);
+ 
+-		if (cdx == 1 && cdy == 1)
++		/* vid: the usual case, simple enough for the compiler to do many at once. */
++		if (comps == 1 && cdx == 1 && cdy == 1 && ox == 0 && oy == 0 && prec == 8 && !sgnd && (int)cw == w && (int)ch == h)
++		{
++			const OPJ_INT32 *from = comp->data;
++			int x, y;
++			for (y = 0; y < h; y++, from += w)
++				for (x = 0; x < w; x++)
++					dst0[(size_t)y * stride + x] = (unsigned char)fz_clampi(from[x], 0, 255);
++		}
++		else if (cdx == 1 && cdy == 1)
+ 			template_copy_comp(dst0, w, h, stride, comp->data, ox, oy, 1 /*cdx*/, 1 /*cdy*/, cw, ch, sgnd, prec, comps);
+ 		else
+ 			template_copy_comp(dst0, w, h, stride, comp->data, ox, oy, cdx, cdy, cw, ch, sgnd, prec, comps);
+--- a/thirdparty/jbig2dec/jbig2_arith.c
++++ b/thirdparty/jbig2dec/jbig2_arith.c
+@@ -368,6 +368,49 @@
+     }
+ }
+ 
++int
++jbig2_arith_decode_byte0(Jbig2Ctx *ctx, Jbig2ArithState *as, Jbig2ArithCx *stats, uint32_t *context, uint32_t line_m1, uint32_t line_m2, int count)
++{
++    uint32_t cx = *context;
++    uint32_t A = as->A;
++    uint32_t C = as->C >> 16;
++    int result = 0;
++    int i;
++
++    /* Blank paper: every pixel has the same, empty surroundings. */
++    if (cx == 0 && count == 8 && (line_m1 & 0xff0) == 0 && (line_m2 & 0x7f800) == 0 && stats[0] < 0x80) {
++        uint32_t used = 8 * (uint32_t) jbig2_arith_Qe[stats[0]].Qe;
++        if (A >= 0x8000 + used && C < A - used) {
++            as->A = A - used;
++            return 0;
++        }
++    }
++
++    for (i = 7; i > 7 - count; i--) {
++        Jbig2ArithCx state = stats[cx];
++        uint32_t left = A - jbig2_arith_Qe[state & 0x7f].Qe;
++        int bit;
++
++        /* The likely value, with nothing to be read. */
++        if (C < left && (left & 0x8000)) {
++            A = left;
++            bit = state >> 7;
++        } else {
++            as->A = A;
++            bit = jbig2_arith_decode(ctx, as, &stats[cx]);
++            if (bit < 0)
++                return bit;
++            A = as->A;
++            C = as->C >> 16;
++        }
++        result |= bit << i;
++        cx = ((cx & 0x7bf7) << 1) | bit | ((line_m1 >> i) & 0x10) | ((line_m2 >> i) & 0x800);
++    }
++    as->A = A;
++    *context = cx;
++    return result;
++}
++
+ #ifdef TEST
+ 
+ static const byte test_stream[] = {
+--- a/thirdparty/jbig2dec/jbig2_arith.h
++++ b/thirdparty/jbig2dec/jbig2_arith.h
+@@ -34,6 +34,9 @@
+ /* Normally returns 0 or 1. May return negative in case of error. */
+ int jbig2_arith_decode(Jbig2Ctx *ctx, Jbig2ArithState *as, Jbig2ArithCx *pcx);
+ 
++/* vid: decodes up to eight pixels of template 0 at once, as a byte. Negative in case of error. */
++int jbig2_arith_decode_byte0(Jbig2Ctx *ctx, Jbig2ArithState *as, Jbig2ArithCx *stats, uint32_t *context, uint32_t line_m1, uint32_t line_m2, int count);
++
+ /* returns true if the end of the data stream has been reached (for sanity checks) */
+ bool jbig2_arith_has_reached_marker(Jbig2ArithState *as);
+ 
+--- a/thirdparty/jbig2dec/jbig2_generic.c
++++ b/thirdparty/jbig2dec/jbig2_generic.c
+@@ -403,8 +403,7 @@
+ 
+         /* 6.2.5.7 3d */
+         for (x = 0; x < padded_width; x += 8) {
+-            byte result = 0;
+-            int64_t x_minor;
++            int result;
+             int64_t minor_width = GBW - x > 8 ? 8 : GBW - x;
+ 
+             if (line1)
+@@ -413,16 +412,10 @@
+             if (line2)
+                 line_m2 = (line_m2 << 8) | (x + 8 < GBW ? line2[(x >> 3) + 1] << 6 : 0);
+ 
+-            /* This is the speed-critical inner loop. */
+-            for (x_minor = 0; x_minor < minor_width; x_minor++) {
+-                int bit;
+-
+-                bit = jbig2_arith_decode(ctx, as, &GB_stats[CONTEXT]);
+-                if (bit < 0)
+-                    return jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to decode arithmetic code when handling generic template0 optimized");
+-                result |= bit << (7 - x_minor);
+-                CONTEXT = ((CONTEXT & 0x7bf7) << 1) | bit | ((line_m1 >> (7 - x_minor)) & 0x10) | ((line_m2 >> (7 - x_minor)) & 0x800);
+-            }
++            /* This is the speed-critical part. */
++            result = jbig2_arith_decode_byte0(ctx, as, GB_stats, &CONTEXT, line_m1, line_m2, (int) minor_width);
++            if (result < 0)
++                return jbig2_error(ctx, JBIG2_SEVERITY_WARNING, segment->number, "failed to decode arithmetic code when handling generic template0 optimized");
+             gbreg_line[x >> 3] = result;
+         }
+ #ifdef OUTPUT_PBM

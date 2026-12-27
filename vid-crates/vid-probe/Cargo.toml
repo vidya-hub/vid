@@ -1,0 +1,13 @@
+[package]
+name = "vid-probe"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+rusqlite = { version = "0.37", features = ["bundled"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+vid-hal = { path = "../vid-hal" }

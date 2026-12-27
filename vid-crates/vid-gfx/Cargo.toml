@@ -1,0 +1,11 @@
+[package]
+name = "vid-gfx"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+ab_glyph_rasterizer = "0.1"
+rustybuzz = "0.20"

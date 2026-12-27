@@ -1,0 +1,12 @@
+--- a/source/html/md.c
++++ b/source/html/md.c
+@@ -234,7 +234,8 @@
+ 	md_open_document,
+ 	md_extensions,
+ 	md_mimetypes,
+-	md_recognize_doc_content
++	md_recognize_doc_content,
++	1 /* vid: pictures are beside the file, as for HTML */
+ };
+ 
+ #endif // FZ_ENABLE_MD

@@ -1,0 +1,12 @@
+[package]
+name = "vidpdf"
+version.workspace = true
+edition.workspace = true
+license = "AGPL-3.0-or-later"
+description = "vid's book engine: a small safe layer over MuPDF"
+
+[lints]
+workspace = true
+
+[build-dependencies]
+cc = "1"

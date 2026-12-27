@@ -1,0 +1,83 @@
+--- a/source/html/html-outline.c
++++ b/source/html/html-outline.c
+@@ -453,3 +453,38 @@
+ 	}
+ 	return state.head;
+ }
++
++/* vid: reports every word, gap (NULL text) and image (empty text) in reading order. */
++typedef void (vid_word_fn)(void *user, const char *text, int page, float x, float y, float w, float h);
++
++static void
++vid_walk_box(fz_html *html, fz_html_box *box, vid_word_fn *word, void *user)
++{
++	for (; box; box = box->next)
++	{
++		if (box->type == BOX_FLOW)
++		{
++			fz_html_flow *flow;
++			for (flow = box->u.flow.head; flow; flow = flow->next)
++			{
++				int page = html->page_h > 0 ? flow->y / html->page_h : 0;
++				float x = flow->x + html->page_margin[L];
++				float y = flow->y - page * html->page_h + html->page_margin[T];
++				if (flow->type == FLOW_WORD)
++					word(user, flow->content.text, page, x, y - 0.8f * flow->h, flow->w, flow->h);
++				else if (flow->type == FLOW_IMAGE)
++					word(user, "", page, x, y, flow->w, flow->h);
++				else if (flow->type == FLOW_SPACE || flow->type == FLOW_BREAK)
++					word(user, NULL, 0, 0, 0, 0, 0);
++			}
++			word(user, NULL, 0, 0, 0, 0, 0);
++		}
++		vid_walk_box(html, box->down, word, user);
++	}
++}
++
++void
++vid_walk_html(fz_html *html, vid_word_fn *word, void *user)
++{
++	vid_walk_box(html, html->tree.root, word, user);
++}
+--- a/source/html/epub-doc.c
++++ b/source/html/epub-doc.c
+@@ -1408,3 +1408,23 @@
+ 	epub_mimetypes,
+ 	epub_recognize_content
+ };
++
++/* vid: a laid out chapter for the caller to drop, or NULL if this is not an EPUB. */
++fz_html *
++vid_epub_chapter(fz_context *ctx, fz_document *doc_, int chapter)
++{
++	epub_document *doc = (epub_document*)doc_;
++	if (doc_->load_page != epub_load_page || chapter < 0 || chapter >= doc->spine_len)
++		return NULL;
++	return epub_get_laid_out_html(ctx, doc, doc->spine[chapter]);
++}
++
++/* vid: the same chapter without its pages, which takes far less time. */
++fz_html *
++vid_epub_text(fz_context *ctx, fz_document *doc_, int chapter)
++{
++	epub_document *doc = (epub_document*)doc_;
++	if (doc_->load_page != epub_load_page || chapter < 0 || chapter >= doc->spine_len)
++		return NULL;
++	return epub_parse_chapter(ctx, doc, doc->spine[chapter]);
++}
+--- a/source/html/html-doc.c
++++ b/source/html/html-doc.c
+@@ -756,3 +756,13 @@
+ 	mobi_mimetypes,
+ 	mobi_recognize_content
+ };
++
++/* vid: the laid out text for the caller to drop, or NULL for other kinds of book. */
++fz_html *
++vid_html_text(fz_context *ctx, fz_document *doc_)
++{
++	html_document *doc = (html_document*)doc_;
++	if (doc_->load_page != htdoc_load_page || !doc->html)
++		return NULL;
++	return fz_keep_html(ctx, doc->html);
++}

@@ -1,0 +1,18 @@
+[package]
+name = "vid"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vid-gfx = { path = "../vid-gfx" }
+vid-hal = { path = "../vid-hal" }
+vid-reader = { path = "../vid-reader" }
+vid-store = { path = "../vid-store" }
+vid-sync = { path = "../vid-sync" }
+vidpdf = { path = "../vidpdf" }
+
+[dev-dependencies]
+vid-hub = { path = "../vid-hub" }

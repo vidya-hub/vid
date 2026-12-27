@@ -1,0 +1,17 @@
+[package]
+name = "vid-kindle"
+version.workspace = true
+edition.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+vid = { path = "../vid" }
+vid-gfx = { path = "../vid-gfx" }
+vid-hal = { path = "../vid-hal" }
+vid-sync = { path = "../vid-sync" }
+
+[dev-dependencies]
+vid-store = { path = "../vid-store" }
+vid-reader = { path = "../vid-reader" }

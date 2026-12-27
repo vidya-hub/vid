@@ -1,0 +1,146 @@
+--- a/source/fitz/font.c
++++ b/source/fitz/font.c
+@@ -305,7 +305,7 @@
+ 	/* Cached fallback fonts */
+ 	fz_font *base14[14];
+ 	fz_font *cjk[4];
+-	struct { fz_font *serif, *sans; } fallback[256];
++	struct { fz_font *serif, *sans, *bold; } fallback[256];
+ 	fz_font *symbol1, *symbol2, *math, *music, *boxes;
+ 	fz_font *emoji;
+ };
+@@ -412,6 +412,7 @@
+ 		{
+ 			fz_drop_font(ctx, ctx->font->fallback[i].serif);
+ 			fz_drop_font(ctx, ctx->font->fallback[i].sans);
++			fz_drop_font(ctx, ctx->font->fallback[i].bold);
+ 		}
+ 		fz_drop_font(ctx, ctx->font->symbol1);
+ 		fz_drop_font(ctx, ctx->font->symbol2);
+@@ -526,7 +527,10 @@
+ 			index = UCDN_LAST_SCRIPT + 5;
+ 	}
+ 
+-	if (serif)
++	/* vid: there is one weight of each, so bold is made from it. */
++	if (bold)
++		fontp = &ctx->font->fallback[index].bold;
++	else if (serif)
+ 		fontp = &ctx->font->fallback[index].serif;
+ 	else
+ 		fontp = &ctx->font->fallback[index].sans;
+@@ -542,6 +546,7 @@
+ 				*fontp = fz_new_font_from_memory(ctx, NULL, data, size, subfont, 0);
+ 				/* Noto fonts can be embedded. */
+ 				fz_set_font_embedding(ctx, *fontp, 1);
++				(*fontp)->flags.fake_bold = !!bold;
+ 			}
+ 		}
+ 	}
+--- a/source/html/epub-doc.c
++++ b/source/html/epub-doc.c
+@@ -1165,6 +1165,10 @@
+ 		{
+ 			epub_parse_nav(ctx, doc, ncx);
+ 		}
++
++		/* vid: Urdu has letters of its own, even if only the book as a whole names it. */
++		if (doc->dc_language && !fz_strncasecmp(doc->dc_language, "ur", 2))
++			doc->set->lang = FZ_LANG_ur;
+ 
+ 		// count number of chapters
+ 		itemref = fz_xml_find_down(spine, "itemref");
+--- a/source/html/html-imp.h
++++ b/source/html/html-imp.h
+@@ -63,6 +63,7 @@
+ {
+ 	fz_font *fonts[12]; /* Times, Helvetica, Courier in R,I,B,BI */
+ 	fz_html_font_face *custom;
++	fz_text_language lang; /* vid: of the whole book, if its pages do not say */
+ };
+ 
+ #define UCS_MAX 0x10ffff
+--- a/source/html/html-layout.c
++++ b/source/html/html-layout.c
+@@ -240,6 +240,9 @@
+ 	{
+ 		face = fz_font_ft_face(ctx, walker->font);
+ 		walker->scale = face->units_per_EM;
++		/* vid: drawing leaves its own, tiny scale behind, and with it a letter that
++		 * is measured for the first time would have no width. */
++		FT_Set_Transform(face, NULL, NULL);
+ 		fterr = FT_Set_Char_Size(face, walker->scale, walker->scale, 72, 72);
+ 		if (fterr)
+ 			fz_throw(ctx, FZ_ERROR_LIBRARY, "freetype setting character size: %s", ft_error_string(fterr));
+@@ -357,6 +360,9 @@
+ 		node->h = fz_from_css_number(node->box->style->leading, em, em, 0);
+ 	else
+ 		node->h = fz_from_css_number_scale(node->box->style->line_height, em);
++	/* vid: Urdu's words slope down, and would touch those on the next line. */
++	if (node->script == UCDN_SCRIPT_ARABIC && (node->markup_lang == FZ_LANG_ur || node->markup_lang == FZ_LANG_urd))
++		node->h = fz_max(node->h * 1.25f, em * 1.9f);
+ }
+ 
+ 
+--- a/source/html/html-parse.c
++++ b/source/html/html-parse.c
+@@ -533,12 +533,26 @@
+ 		add_flow_word(ctx, pool, flow, box, mark, text, lang);
+ }
+ 
++/* vid: letters of India, Sri Lanka and their neighbours join within a word, so
++ * hyphens in it would tear them apart. So would they in Arabic letters. */
++static int joins_letters(const char *mark, const char *end)
++{
++	while (mark < end)
++	{
++		int c;
++		mark += fz_chartorune(&c, mark);
++		if ((c >= 0x0600 && c < 0x0E00) || (c >= 0x1C50 && c < 0x1C80) || (c >= 0xAAE0 && c < 0xAC00))
++			return 1;
++	}
++	return 0;
++}
++
+ static void
+ generate_text_run_with_hyphens(fz_context *ctx, fz_html_box *box, fz_html_box *flow, const char *mark, const char *end, int lang, fz_hyphenator *hyph, struct genstate *g)
+ {
+ 	char word[256];
+ 	int size = end - mark;
+-	if (size < 64)
++	if (size < 64 && !joins_letters(mark, end))
+ 	{
+ 		fz_hyphenate_word(ctx, hyph, mark, size, word, sizeof word);
+ 		generate_text_run(ctx, box, flow, word, word + strlen(word), lang, g);
+@@ -553,9 +567,12 @@
+ {
+ 	int cat;
+ 	if ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '\'' || c == 0x2019)
++		return 1;
++	/* vid: signs above and below letters belong to them, as do the joiners. */
++	if (c == 0x200C || c == 0x200D)
+ 		return 1;
+ 	cat = ucdn_get_general_category(c);
+-	return cat >= UCDN_GENERAL_CATEGORY_LL && cat <= UCDN_GENERAL_CATEGORY_LU;
++	return cat >= UCDN_GENERAL_CATEGORY_LL && cat <= UCDN_GENERAL_CATEGORY_MN;
+ }
+ 
+ static void generate_text(fz_context *ctx, fz_html_box *box, const char *text, int lang, struct genstate *g)
+@@ -2139,7 +2156,7 @@
+ 	g.last_brk_cls = UCDN_LINEBREAK_CLASS_OP;
+ 	g.list_counter = 1;
+ 	g.section_depth = 0;
+-	g.markup_dir = FZ_BIDI_LTR;
++	g.markup_dir = FZ_BIDI_NEUTRAL; /* vid: its letters say it, if the book does not */
+ 	g.markup_lang = FZ_LANG_UNSET;
+ 	g.href = NULL;
+ 	g.styles = NULL;
+@@ -2215,7 +2232,7 @@
+ 		g.pool = tree->pool;
+ 		if (style.direction != FZ_BIDI_UNSET)
+ 			g.markup_dir = style.direction;
+-		g.markup_lang = FZ_LANG_UNSET;
++		g.markup_lang = g.set->lang; /* vid */
+ 
+ 		// Create root node
+ 		tree->root = new_box(ctx, &g, NULL, BOX_BLOCK, &style);
