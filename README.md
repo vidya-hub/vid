@@ -4,6 +4,10 @@ A small, fast reading system for the Kindle Paperwhite 3, written from scratch i
 
 Finished versions are at [vid-updates](https://github.com/vidya-hub/vid-updates/releases/latest).
 
+<p align="center">
+<a href="https://github.com/vidya-hub/vid/blob/main/vid-docs/vid-pictures/vid-tour.mp4"><img src="vid-docs/vid-pictures/vid-tour.png" width="100%" alt="Watch the tour of vid, a video of 2 minutes with music"></a>
+</p>
+
 ## What it can do
 
 <!-- tour: vid-tools/vid-news.sh puts this part on the page of the updates too -->
@@ -195,5 +199,7 @@ The parts in `vid-crates`:
 ## Licence
 
 [AGPL 3 or later](LICENSE), because the book engine is based on [MuPDF](https://mupdf.com). The fonts have [their own licences](vid-fonts). The books in the pictures are in the public domain.
+
+The music in the video was made for vid. Its piano is played from the recordings of the [Salamander Grand Piano V3](https://sfzinstruments.github.io/pianos/salamander) by Alexander Holm ([CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), changed in tone), its strings from [VSCO 2 Community Edition](https://versilian-studios.com/vsco-community/) by Versilian Studios (CC0).
 
 vid is not made or supported by Amazon. Kindle is a trademark of Amazon.
