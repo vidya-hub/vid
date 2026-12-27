@@ -4,9 +4,7 @@ A small, fast reading system for the Kindle Paperwhite 3, written from scratch i
 
 Finished versions are at [vid-updates](https://github.com/vidya-hub/vid-updates/releases/latest).
 
-https://github.com/user-attachments/assets/c86e6b54-24be-452d-b331-4b829cd14844
-
-
+https://github.com/user-attachments/assets/0a16dfbc-c2cf-4131-8aea-abf1c579d215
 
 ## What it can do
 
