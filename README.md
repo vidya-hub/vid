@@ -5,7 +5,7 @@ A small, fast reading system for the Kindle Paperwhite 3, written from scratch i
 Finished versions are at [vid-updates](https://github.com/vidya-hub/vid-updates/releases/latest).
 
 <p align="center">
-<a href="https://github.com/vidya-hub/vid/blob/main/vid-docs/vid-pictures/vid-tour.mp4"><img src="vid-docs/vid-pictures/vid-tour.png" width="100%" alt="Watch the tour of vid, a video of 2 minutes with music"></a>
+<a href="https://cdn.jsdelivr.net/gh/vidya-hub/vid@2773cdf/vid-docs/vid-pictures/vid-tour.mp4"><img src="vid-docs/vid-pictures/vid-tour.png" width="100%" alt="Watch the tour of vid, a video of 2 minutes with music"></a>
 </p>
 
 ## What it can do
